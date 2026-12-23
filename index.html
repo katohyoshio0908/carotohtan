@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>カロ藤タン 棋譜ビューア</title>
+<meta name="claude:search" content="六角形のタイルの島で資源を集めて村や都市を建てるボードゲームの棋譜を、ブラウザで一手ずつ再生するビューア。ゲームから書き出した棋譜ファイルを読み込むと、盤面・山札とサイコロ・各プレイヤーの手札と点数と勝率・手の一覧が表示され、1手進めると資源カードが飛ぶ動きで受け渡しが見える。勝率の推移グラフと、サイコロの出目の回数を確率どおりの回数と比べる棒グラフもある。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f3ec,#12161c);--panel:light-dark(#ffffff,#1c222b);--ink:light-dark(#1d1d1f,#eceae4);--sub:light-dark(#66625a,#a7a49c);--line:light-dark(#ddd6c8,#323a46);--sea:#246296;--accent:#e0a21b;--hi:light-dark(#fff3cc,#3a3218)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+header{background:var(--sea);color:#fff;padding:14px 20px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+h1{font:800 clamp(22px,3.2vw,34px)/1.05 "M PLUS Rounded 1c",sans-serif;margin:0}
+#meta{font-size:14px;opacity:.9;flex:1 1 260px}
+button,.file{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+button:hover,.file:hover{border-color:var(--accent)}
+button:focus-visible,.file:focus-within,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+header .file{background:#fff;color:#123;border-color:#fff;font-weight:700}
+.pick{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:700}
+.pick select{font:inherit;font-size:16px;min-height:44px;border-radius:10px;border:1px solid #fff;padding:0 10px;background:#fff;color:#123;max-width:62vw}
+.file input{position:absolute;width:1px;height:1px;opacity:0}
+main{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px;padding:16px;max-width:1500px;margin:0 auto}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+#boardWrap{background:var(--sea);border-radius:16px;padding:8px;position:relative}
+#board{width:100%;height:auto;display:block;aspect-ratio:1/1;max-height:78vh}
+#drop{position:absolute;inset:8px;border:3px dashed #fff;border-radius:12px;display:none;align-items:center;justify-content:center;color:#fff;font-size:20px;font-weight:700;background:rgba(10,40,70,.7)}
+body.dragging #drop{display:flex}
+#nav{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+#nav button{flex:1 1 auto;justify-content:center}
+#bar{width:100%;margin:12px 0 4px;accent-color:var(--accent);height:28px}
+#pos{font-weight:700;font-size:15px}
+#side{display:flex;flex-direction:column;gap:12px}
+.pl{background:var(--panel);border:1px solid var(--line);border-left:6px solid var(--c);border-radius:12px;padding:10px 12px}
+.pl.cur{background:var(--hi)}
+.pl .top{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.pl .nm{font-weight:700;font-size:16px}
+.pl .lv{color:var(--sub);font-size:13px}
+.pl .vp{margin-left:auto;font:800 22px/1 "M PLUS Rounded 1c",sans-serif;color:var(--c)}
+.pl .vp small{font-size:13px;color:var(--sub);font-weight:500}
+.cards{display:flex;flex-wrap:wrap;gap:8px 10px;margin:8px 0 8px;align-items:center;min-height:41px}
+.cards .none{font-size:13px;color:var(--sub)}
+/* カードの絵（ゲームの棋譜ビューアと同じ描き方） */
+.fan{position:relative;display:inline-block;flex:none;height:41px}
+.cd{position:absolute;top:0;width:29px;height:41px;border-radius:4px;display:flex;align-items:center;justify-content:center;font:700 13px/1 "Yu Gothic UI","Noto Sans JP",sans-serif}
+.cd.res{border:1.3px solid rgb(60,50,40)}
+.cd.res::after{content:"";position:absolute;inset:3px;border:1px solid rgba(255,255,255,.67)}
+.cd.dev{border:1.5px solid rgb(44,62,120);background:rgb(206,214,240);color:#191970}
+.cd.dev.vpc{background:rgb(240,214,110)}
+.cd .nw{position:absolute;left:1px;top:0;font-size:7px;color:#b22222}
+.cd.back{background:rgb(44,62,120);border:1.3px solid rgb(30,20,20)}
+.cd.back::after{content:"";position:absolute;inset:5px;border:1px solid rgb(150,180,230)}
+.cd.back::before{content:"";position:absolute;width:44%;height:44%;border:1px solid rgb(150,180,230);transform:rotate(45deg) scaleY(1.3)}
+.cnt{position:absolute;z-index:2;min-width:15px;height:15px;border-radius:8px;background:#fff;border:1px solid dimgray;font:700 10px/13px "Yu Gothic UI",sans-serif;text-align:center;padding:0 2px;color:#000;transform:translate(-50%,-50%)}
+.more{font-size:13px;font-weight:700;align-self:center}
+.card{min-width:44px;padding:2px 7px;border-radius:6px;font-size:13px;font-weight:700;border:1px solid rgba(0,0,0,.35);text-align:center}
+
+.stat{font-size:13px;color:var(--sub)}
+.badge{display:inline-block;font-size:12px;font-weight:700;padding:0 6px;border-radius:5px;background:var(--accent);color:#222;margin-left:4px}
+#logBox{background:var(--panel);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;min-height:260px;max-height:46vh}
+#logBox h2{font-size:15px;margin:0;padding:8px 12px;border-bottom:1px solid var(--line)}
+#log{overflow-y:auto;flex:1;font-size:13.5px;position:relative}
+#log div{padding:4px 12px;border-bottom:1px solid var(--line);cursor:pointer;line-height:1.45}
+#log div:hover{background:var(--hi)}
+#log div.on{background:var(--accent);color:#1a1400}
+#log b{color:var(--sub);font-weight:500;margin-right:6px}
+#log div.on b{color:#1a1400}
+#pile{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:64px}
+#pile>b{font-size:14px;color:var(--sub)}
+#piles{display:flex;gap:6px;flex-wrap:wrap}
+.pile{position:relative;width:42px;height:56px;flex:none;margin-right:6px}
+.pile .cd{width:36px;height:50px;font-size:16px;top:auto}
+.pile.empty .cd{opacity:.3}
+#dice{display:flex;gap:6px;align-items:center;margin-left:auto;font:800 22px/1.1 "M PLUS Rounded 1c",sans-serif}
+.fly{position:fixed;z-index:50;width:29px;height:41px;pointer-events:none;filter:drop-shadow(0 4px 6px rgba(0,0,0,.35))}
+.pl{position:relative}
+.fxTag{position:absolute;right:12px;top:40px;font-size:13px;font-weight:800;padding:2px 8px;border-radius:6px;pointer-events:none;animation:tag 2.6s ease-out forwards}
+.fxTag.gain{background:#e1fae1;color:#1e7a2e}.fxTag.lose{background:#ffe4e1;color:#b22222;top:64px}
+@keyframes tag{0%{opacity:0;transform:translateY(6px)}10%{opacity:1;transform:none}75%{opacity:1}100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.fxTag{animation:none;opacity:1}}
+#histBox{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin-top:12px}
+#histBox h2{font-size:15px;margin:0 0 4px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
+#histBox h2 small{font-size:12px;font-weight:500;color:var(--sub)}
+#hist{width:100%;height:190px;display:block}
+#dice small{font:500 12px/1.2 "Noto Sans JP",sans-serif;color:var(--sub)}
+#dice.old{opacity:.55}
+#dice svg{width:44px;height:44px;display:block}
+#chartBox{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin-top:12px}
+#chartBox h2{font-size:15px;margin:0 0 4px}
+#chart{width:100%;height:170px;display:block;cursor:pointer}
+.pl .wp{font-size:13px;font-weight:700;color:var(--c);margin-left:6px}
+#note{font-size:13px;color:var(--sub);padding:0 16px 20px;max-width:1500px;margin:0 auto}
+#msg{color:#fff;background:#b3261e;padding:8px 16px;display:none}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>カロ藤タン 棋譜ビューア</h1>
+  <div id="meta">ゲームの棋譜ビューアで「Web用に書き出す」で作ったファイルを読み込んでください（ドラッグ＆ドロップでも開けます）。</div>
+  <label class="pick">見本の棋譜 <select id="samples" aria-label="見本の棋譜"></select></label>
+  <label class="file">棋譜ファイルを開く<input type="file" id="file" accept=".json,application/json"></label>
+</header>
+<div id="msg"></div>
+<main>
+  <section>
+    <div id="boardWrap">
+      <svg id="board" viewBox="-5 -5 10 10" role="img" aria-label="盤面"></svg>
+      <div id="drop">ここに棋譜ファイルを落としてください</div>
+    </div>
+    <input type="range" id="bar" min="0" max="0" value="0" aria-label="局面">
+    <div id="pos">―</div>
+    <div id="nav">
+      <button id="bFirst" title="最初へ">|◀</button>
+      <button id="bPrevT" title="前の手番（Shift+←）">◀◀ 手番</button>
+      <button id="bPrev" title="1手戻る（←）">◀ 1手</button>
+      <button id="bNext" title="1手進む（→）">1手 ▶</button>
+      <button id="bNextT" title="次の手番（Shift+→）">手番 ▶▶</button>
+      <button id="bLast" title="最後へ">▶|</button>
+      <button id="bPlay">自動再生</button>
+    </div>
+    <div id="chartBox"><h2 id="chartTitle">勝利点の推移</h2><svg id="chart" aria-label="推移のグラフ"></svg></div>
+    <div id="histBox"><h2><span id="histTitle">サイコロの出目</span><small>うすい棒＝確率どおりなら出るはずの回数（近似値）</small></h2><svg id="hist" aria-label="サイコロの出目の回数"></svg></div>
+  </section>
+  <section id="side">
+    <div id="pile"><b>山札</b><div id="piles"></div><div id="dice" style="display:none"></div></div>
+    <div id="players"></div>
+    <div id="logBox"><h2>手の一覧</h2><div id="log"></div></div>
+  </section>
+</main>
+<p id="note">← → で1手、Shift を押しながらで1手番ずつ動きます。点数は「見える点／勝利点カードを含めた点」です。棋譜ファイルはこのブラウザの中だけで読み込み、どこにも送りません。</p>
+<script>
+{
+const TER = ['#2e783c', '#ba5c34', '#a0ce48', '#e8c040', '#808292', '#d6c496'];
+const PC = ['#d63031', '#265cd6', '#e88c14', '#883ebe'];
+const PORTC = ['#faf5e6', TER[0], TER[1], TER[2], TER[3], TER[4]];
+const PIPS = n => [0, 0, 1, 2, 3, 4, 5, 0, 5, 4, 3, 2, 1][n] || 0;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const textOn = hex => { const n = parseInt(hex.slice(1), 16); return ((n >> 16) * .299 + ((n >> 8) & 255) * .587 + (n & 255) * .114) > 150 ? '#111' : '#fff'; };
+let R = null, cur = 0, timer = null;
+
+function load(data, name) {
+  if (!data || data.format !== 'katohtan-replay' || !Array.isArray(data.frames) || !data.board) throw new Error('この棋譜ビューア用のファイルではありません');
+  R = data; cur = 0;
+  $('bar').max = R.frames.length - 1;
+  const pl = R.players.map(p => esc(p.name)).join(' / ');
+  const win = R.winner >= 0 ? `　勝者: ${esc(R.players[R.winner].name)}` : '';
+  $('meta').innerHTML = `${esc(R.started || '')}　${pl}${win}${name ? `<br><span style="opacity:.8">${esc(name)}</span>` : ''}`;
+  $('log').innerHTML = R.frames.map((f, i) => `<div data-i="${i}"><b>${f.m}.${f.round > 0 ? ` ${f.round}巡` : ' 配置'}</b>${esc(f.log.join(' / '))}</div>`).join('');
+  // 各局面までのサイコロの合計の回数
+  const c = new Array(13).fill(0);
+  R.cum = R.frames.map(f => { if (isRoll(f)) c[f.dice[0] + f.dice[1]]++; return c.slice(); });
+  $('msg').style.display = 'none';
+  show(0);
+}
+
+// ---- カードの絵（ゲームの Cards.cs と同じ：上が明るいグラデーション・内側の白い枠・1文字） ----
+const GLYPH = ['木', '粘', '羊', '種', '鉄'];
+const DEVG = ['傭', '街', '豊', '独', '点'];
+const light = hex => { const n = parseInt(hex.slice(1), 16), m = c => Math.round(c + (255 - c) * .3); return `rgb(${m(n >> 16)},${m((n >> 8) & 255)},${m(n & 255)})`; };
+const resCard = (k, x = 0, y = 0) => `<div class="cd res" style="left:${x}px;bottom:${y}px;background:linear-gradient(${light(TER[k])},${TER[k]});color:${textOn(TER[k])}">${GLYPH[k]}</div>`;
+const devCard = (d, isNew, x = 0) => `<div class="cd dev${d === 4 ? ' vpc' : ''}" style="left:${x}px">${DEVG[d] || '？'}${isNew ? '<span class="nw">新</span>' : ''}</div>`;
+const backCard = (x = 0, y = 0) => `<div class="cd back" style="left:${x}px;bottom:${y}px"></div>`;
+// 同じ資源を n 枚、4px ずつずらして重ねる（4枚まで描き、2枚以上なら右下に枚数の丸）
+function resFan(k, n, id) {
+  const shown = Math.min(n, 4), step = 4, w = 29 + (shown - 1) * step;
+  let s = '';
+  for (let j = 0; j < shown; j++) s += resCard(k, j * step);
+  if (n >= 2) s += `<span class="cnt" style="left:${w - 3}px;top:38px">${n}</span>`;
+  return `<span class="fan" id="${id}" style="width:${w}px" title="${esc(R.resources[k])} ${n}枚">${s}</span>`;
+}
+// 発展カード：16px ずつずらして9枚まで、それより多ければ ×n
+function devFan(list, nNew) {
+  if (!list.length) return '';
+  const shown = Math.min(list.length, 9), step = 16, w = 29 + (shown - 1) * step;
+  let s = '';
+  for (let j = 0; j < shown; j++) s += devCard(list[j], j >= list.length - nNew, j * step);
+  return `<span class="fan" style="width:${w}px" title="${list.map(d => esc(R.devNames[d])).join('・')}">${s}</span>` + (list.length > 9 ? `<span class="more">×${list.length}</span>` : '');
+}
+
+// その局面の手でサイコロを振ったか（古い書き出しには roll がないのでログで判断）
+const isRoll = f => f.roll ?? /サイコロ/.test(f.log.join(''));
+
+function boardSvg(f, prev) {
+  const b = R.board, V = b.vertices, P = (x, y) => `${x.toFixed(3)},${y.toFixed(3)}`;
+  let s = '';
+  for (const p of b.ports) {
+    const [a, c] = b.edges[p.edge], col = PORTC[p.type];
+    s += `<line x1="${p.x}" y1="${p.y}" x2="${V[a][0]}" y2="${V[a][1]}" stroke="#e6dcc8" stroke-width=".06"/><line x1="${p.x}" y1="${p.y}" x2="${V[c][0]}" y2="${V[c][1]}" stroke="#e6dcc8" stroke-width=".06"/>`;
+    s += `<circle cx="${p.x}" cy="${p.y}" r=".34" fill="${col}" stroke="#000" stroke-width=".025"/><text x="${p.x}" y="${p.y + .06}" font-size=".19" font-weight="700" text-anchor="middle" fill="${textOn(col)}">${p.label}</text>`;
+  }
+  const dsum = f.dice[0] + f.dice[1], rolled = isRoll(f);
+  b.hexes.forEach((h, i) => {
+    const pts = h.v.map(v => P(V[v][0], V[v][1])).join(' ');
+    s += `<polygon points="${pts}" fill="${TER[h.t]}" stroke="#463c28" stroke-width=".045"/>`;
+    if (rolled && dsum !== 7 && h.n === dsum) s += `<polygon points="${pts}" fill="none" stroke="gold" stroke-width=".09"/>`;
+    if (h.n > 0) {
+      const red = h.n === 6 || h.n === 8, col = red ? '#b22222' : '#111';
+      s += `<circle cx="${h.x}" cy="${h.y}" r=".3" fill="ivory" stroke="#666" stroke-width=".02"/><text x="${h.x}" y="${h.y + .06}" font-size=".27" font-weight="800" text-anchor="middle" fill="${col}">${h.n}</text>`;
+      const k = PIPS(h.n);
+      for (let j = 0; j < k; j++) s += `<circle cx="${h.x + (j - (k - 1) / 2) * .075}" cy="${h.y + .19}" r=".028" fill="${col}"/>`;
+    }
+    if (i === f.robber) s += `<g><circle cx="${h.x - .5}" cy="${h.y + .22}" r=".2" fill="#232328" stroke="#fff" stroke-width=".025"/><text x="${h.x - .5}" y="${h.y + .27}" font-size=".15" font-weight="700" text-anchor="middle" fill="#fff">賊</text></g>`;
+  });
+  // 直前の手（道・建物・盗賊の変化）
+  const glow = [];
+  if (prev) {
+    for (let e = 0; e < f.e.length; e++) if (f.e[e] !== prev.e[e]) { const [a, c] = b.edges[e]; glow.push(`<circle cx="${(V[a][0] + V[c][0]) / 2}" cy="${(V[a][1] + V[c][1]) / 2}" r=".34"/>`); }
+    for (let v = 0; v < f.v.length; v++) if (f.v[v] !== prev.v[v]) glow.push(`<circle cx="${V[v][0]}" cy="${V[v][1]}" r=".36"/>`);
+    if (f.robber !== prev.robber) glow.push(`<polygon points="${b.hexes[f.robber].v.map(v => P(V[v][0], V[v][1])).join(' ')}"/>`);
+  }
+  for (let e = 0; e < f.e.length; e++) {
+    if (f.e[e] === '.') continue;
+    const [a, c] = b.edges[e], o = +f.e[e];
+    const ax = V[a][0] + (V[c][0] - V[a][0]) * .15, ay = V[a][1] + (V[c][1] - V[a][1]) * .15, bx = V[c][0] + (V[a][0] - V[c][0]) * .15, by = V[c][1] + (V[a][1] - V[c][1]) * .15;
+    s += `<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="#000" stroke-width=".17" stroke-linecap="round"/><line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="${PC[o]}" stroke-width=".11" stroke-linecap="round"/>`;
+  }
+  for (let v = 0; v < f.v.length; v++) {
+    const ch = f.v[v];
+    if (ch === '.') continue;
+    const town = ch >= 'A' && ch <= 'D', o = ch.toLowerCase().charCodeAt(0) - 97, [x, y] = V[v];
+    const r = town ? .2 : .16;
+    const shape = town ? [[-1.3, 1], [1.3, 1], [1.3, -.4], [.55, -1.2], [-.2, -.4], [-.2, 0], [-1.3, 0]] : [[-1, 1], [1, 1], [1, -.2], [0, -1.1], [-1, -.2]];
+    s += `<polygon points="${shape.map(q => P(x + q[0] * r, y + q[1] * r)).join(' ')}" fill="${PC[o]}" stroke="#000" stroke-width=".035"/>`;
+  }
+  if (glow.length) s += `<g fill="none" stroke="#fff" stroke-width=".05" stroke-dasharray=".12 .08">${glow.join('')}</g>`;
+  return s;
+}
+
+// サイコロ1個の目（白地に黒の点、1は赤）
+function dieSvg(n) {
+  const at = { 1: [[2, 2]], 2: [[1, 1], [3, 3]], 3: [[1, 1], [2, 2], [3, 3]], 4: [[1, 1], [3, 1], [1, 3], [3, 3]], 5: [[1, 1], [3, 1], [2, 2], [1, 3], [3, 3]], 6: [[1, 1], [3, 1], [1, 2], [3, 2], [1, 3], [3, 3]] }[n] || [];
+  return `<svg viewBox="0 0 4 4"><rect x=".15" y=".15" width="3.7" height="3.7" rx=".7" fill="#fff" stroke="#222" stroke-width=".12"/>${at.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="${n === 1 ? .55 : .38}" fill="${n === 1 ? '#c62828' : '#222'}"/>`).join('')}</svg>`;
+}
+
+function diceHtml(f) {
+  const el = $('dice');
+  if (!f.dice[0]) { el.style.display = 'none'; return; }
+  const now = isRoll(f);
+  el.style.display = '';
+  el.className = now ? '' : 'old';
+  el.innerHTML = dieSvg(f.dice[0]) + dieSvg(f.dice[1]) + `<span>${f.dice[0] + f.dice[1]}${now ? '' : '<br><small>前回の出目</small>'}</span>`;
+}
+
+// 山札：銀行の資源5種類と発展カードの残り（古い書き出しには bank がないので出さない）
+function pilesHtml(f) {
+  if (!f.bank) { $('piles').innerHTML = ''; return; }
+  // 束に見えるよう3枚を2pxずつずらして重ね、右下に残り枚数（ゲームの山札と同じ）
+  const stack = (n, card) => { let s = ''; for (let j = Math.min(2, Math.max(0, n - 1)); j >= 0; j--) s += card(j * 2, j * 2); return s; };
+  $('piles').innerHTML = f.bank.map((n, k) => `<div class="pile${n ? '' : ' empty'}" id="pile${k}" title="${esc(R.resources[k])} 残り${n}枚">${stack(n, (x, y) => resCard(k, x, y))}<span class="cnt" style="left:38px;top:52px">${n}</span></div>`).join('')
+    + `<div class="pile${f.deck ? '' : ' empty'}" id="pileDev" title="発展カード 残り${f.deck}枚">${stack(Math.max(1, f.deck), backCard)}<span class="cnt" style="left:38px;top:52px">${f.deck}</span></div>`;
+}
+
+// サイコロの合計の棒グラフ。うすい棒は振った回数×確率（確率どおりなら出るはずの回数）
+function histSvg(f) {
+  const svg = $('hist'), W = svg.clientWidth || 600, H = 190, L = 8, Rm = 8, T = 18, B = 22;
+  const cnt = R.cum[cur], total = cnt.reduce((a, b) => a + b, 0);
+  $('histTitle').textContent = `サイコロの出目（${total}回）`;
+  const P = n => (6 - Math.abs(7 - n)) / 36;
+  let maxV = 1;
+  for (let n = 2; n <= 12; n++) maxV = Math.max(maxV, cnt[n], total * P(n));
+  const slot = (W - L - Rm) / 11, bw = slot * .6, h = H - T - B, now = isRoll(f) ? f.dice[0] + f.dice[1] : 0;
+  let s = '';
+  for (let n = 2; n <= 12; n++) {
+    const x = L + (n - 2) * slot + (slot - bw) / 2, eh = total * P(n) / maxV * h, ch = cnt[n] / maxV * h;
+    const col = n === now ? '#e0a21b' : n === 7 ? '#c8463a' : n === 6 || n === 8 ? '#b22222' : '#3c5a8c';
+    s += `<rect x="${x - bw * .12}" y="${T + h - eh}" width="${bw * 1.24}" height="${eh}" fill="#466ea0" fill-opacity=".18" stroke="#466ea0" stroke-opacity=".5" stroke-dasharray="3 2"/>`;
+    s += `<rect x="${x}" y="${T + h - ch}" width="${bw}" height="${ch}" fill="${col}" rx="2"/>`;
+    if (cnt[n]) s += `<text x="${x + bw / 2}" y="${T + h - ch - 4}" font-size="12" text-anchor="middle" fill="currentColor">${cnt[n]}</text>`;
+    s += `<text x="${x + bw / 2}" y="${H - 6}" font-size="12" font-weight="${n === now ? 800 : 400}" text-anchor="middle" fill="${n === now ? '#c07800' : 'currentColor'}">${n}</text>`;
+  }
+  s += `<line x1="${L}" x2="${W - Rm}" y1="${T + h}" y2="${T + h}" stroke="currentColor" stroke-opacity=".3"/>`;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = s;
+}
+
+// 手札の増減をカードが飛ぶ動きで見せる（1手進めたときだけ）。人から人へ渡った資源はその人の手札から、それ以外は山札とやり取りする
+function animate(a, f) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const center = el => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  const flights = [];
+  const givers = [0, 1, 2, 3, 4].map(k => { const q = []; f.p.forEach((x, i) => { for (let j = 0; j < a.p[i].res[k] - x.res[k]; j++) q.push(i); }); return q; });
+  const gainers = [0, 1, 2, 3, 4].map(() => []);
+  f.p.forEach((x, i) => {
+    const gain = [], lose = [];
+    for (let k = 0; k < 5; k++) {
+      const d = x.res[k] - a.p[i].res[k];
+      for (let j = 0; j < d; j++) { gain.push(k); gainers[k].push(i); }
+      for (let j = 0; j < -d; j++) lose.push(k);
+    }
+    const dg = x.dev.length - a.p[i].dev.length;
+    const tag = (cls, text) => { const pl = $('players').children[i]; if (!pl) return; const e = document.createElement('div'); e.className = 'fxTag ' + cls; e.textContent = text; pl.appendChild(e); };
+    const sum = arr => [0, 1, 2, 3, 4].filter(k => arr.includes(k)).map(k => R.resources[k] + (arr.filter(z => z === k).length > 1 ? arr.filter(z => z === k).length : '')).join(' ');
+    if (gain.length || dg > 0) tag('gain', '＋' + [sum(gain), dg > 0 ? '発展カード' : ''].filter(Boolean).join(' '));
+    if (lose.length || dg < 0) tag('lose', '－' + [sum(lose), dg < 0 ? '発展カード' : ''].filter(Boolean).join(' '));
+    if (dg > 0) flights.push({ k: -1, from: $('pileDev'), to: $('cards' + i) });
+  });
+  for (let k = 0; k < 5; k++) {
+    const g = givers[k].slice();
+    for (const i of gainers[k]) {
+      // 0枚になった資源は手札に出ないので、その人のカード置き場から／へ飛ばす
+      const gv = g.length ? g.shift() : -1;
+      const from = gv >= 0 ? ($(`r${gv}_${k}`) || $('cards' + gv)) : $('pile' + k);
+      flights.push({ k, from, to: $(`r${i}_${k}`) || $('cards' + i) });
+    }
+    for (const i of g) flights.push({ k, from: $(`r${i}_${k}`) || $('cards' + i), to: $('pile' + k) });
+  }
+  flights.slice(0, 24).forEach((fl, n) => {
+    if (!fl.from || !fl.to) return;
+    const [x0, y0] = center(fl.from), [x1, y1] = center(fl.to);
+    const e = document.createElement('div');
+    e.className = 'fly';
+    e.innerHTML = fl.k < 0 ? backCard() : resCard(fl.k);
+    e.style.left = (x0 - 14) + 'px'; e.style.top = (y0 - 20) + 'px';
+    document.body.appendChild(e);
+    const an = e.animate([{ transform: 'translate(0,0) scale(1)', opacity: 1 }, { transform: `translate(${x1 - x0}px,${y1 - y0}px) scale(.9)`, opacity: .85 }],
+      { duration: 800, delay: n * 90, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'both' });
+    an.onfinish = () => e.remove();
+  });
+}
+
+// 局面 m の時点の勝率（その手番の開始時点の値）。解析していなければ null
+function probAt(m) {
+  if (!R.winProb) return null;
+  let p = null;
+  for (const w of R.winProb) { if (w.s <= m) p = w.p; else break; }
+  return p;
+}
+
+function chartSvg(f) {
+  const svg = $('chart'), W = svg.clientWidth || 600, H = 170, L = 34, Rm = 8, T = 8, B = 20;
+  const prob = !!R.winProb, line = prob ? R.winProb : R.vpLine || [];
+  $('chartTitle').textContent = prob ? '勝率の推移（各手番の開始時点、CPU 同士の試行による推定）' : '勝利点の推移（勝率はゲームの棋譜ビューアで「勝率を解析」すると入ります）';
+  if (!line.length) { svg.innerHTML = ''; return; }
+  const maxS = R.frames[R.frames.length - 1].m || 1;
+  const maxY = prob ? 1 : Math.max(R.winPoints || 10, ...line.flatMap(x => x.p));
+  const X = s => L + (W - L - Rm) * s / maxS, Y = v => T + (H - T - B) * (1 - v / maxY);
+  let s = '';
+  const ticks = prob ? [0, .25, .5, .75, 1] : [0, 2, 4, 6, 8, 10].filter(v => v <= maxY);
+  for (const v of ticks) s += `<line x1="${L}" x2="${W - Rm}" y1="${Y(v)}" y2="${Y(v)}" stroke="currentColor" stroke-opacity=".15"/><text x="${L - 4}" y="${Y(v) + 4}" font-size="11" text-anchor="end" fill="currentColor" fill-opacity=".7">${prob ? Math.round(v * 100) + '%' : v}</text>`;
+  R.players.forEach((_, i) => {
+    const pts = line.map(x => `${X(x.s).toFixed(1)},${Y(x.p[i]).toFixed(1)}`).join(' ');
+    s += `<polyline points="${pts}" fill="none" stroke="${PC[i]}" stroke-width="2.2" stroke-linejoin="round"/>`;
+  });
+  s += `<line x1="${X(f.m)}" x2="${X(f.m)}" y1="${T}" y2="${H - B}" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+  s += `<text x="${L}" y="${H - 4}" font-size="11" fill="currentColor" fill-opacity=".7">開始</text><text x="${W - Rm}" y="${H - 4}" font-size="11" text-anchor="end" fill="currentColor" fill-opacity=".7">終局</text>`;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = s;
+}
+
+function viewBox() {
+  const xs = [], ys = [];
+  for (const v of R.board.vertices) { xs.push(v[0]); ys.push(v[1]); }
+  for (const p of R.board.ports) { xs.push(p.x); ys.push(p.y); }
+  const m = .5, x0 = Math.min(...xs) - m, y0 = Math.min(...ys) - m;
+  return `${x0} ${y0} ${Math.max(...xs) + m - x0} ${Math.max(...ys) + m - y0}`;
+}
+
+function playersHtml(f) {
+  const resC = TER.slice(0, 5), wp = probAt(f.m);
+  return R.players.map((p, i) => {
+    const q = f.p[i];
+    // 0枚の資源は出さない（ゲームの棋譜ビューアと同じ）
+    const tot = q.res.reduce((a, b) => a + b, 0);
+    const res = (tot ? '' : '<span class="none">手札なし</span>') + q.res.map((n, k) => n ? resFan(k, n, `r${i}_${k}`) : '').join('');
+    const dev = devFan(q.dev, q.devNew || 0);
+    const lv = p.cpu ? `CPU・Lv${p.lv}` : 'プレイヤー';
+    const tags = (f.lr === i ? '<span class="badge">最長交易路</span>' : '') + (f.la === i ? '<span class="badge">最強騎士団</span>' : '');
+    return `<div class="pl${f.cur === i && f.round > 0 ? ' cur' : ''}" style="--c:${PC[i]}">
+      <div class="top"><span class="nm">${esc(p.name)}</span><span class="lv">${lv}</span>${wp ? `<span class="wp">勝率 ${Math.round(wp[i] * 100)}%</span>` : ''}${tags}<span class="vp">${q.vp}<small> / ${q.vpAll}点</small></span></div>
+      <div class="cards" id="cards${i}">${res}${dev}</div>
+      <div class="stat">手札 ${q.res.reduce((a, b) => a + b, 0)}枚　騎士 ${q.kn}　道の長さ ${q.road}　残り 村${q.left[0]} 都市${q.left[1]} 道${q.left[2]}</div></div>`;
+  }).join('');
+}
+
+function show(i) {
+  if (!R) return;
+  const prev = cur;
+  cur = Math.max(0, Math.min(R.frames.length - 1, i));
+  const f = R.frames[cur];
+  document.querySelectorAll('.fly').forEach(e => e.remove());
+  $('board').setAttribute('viewBox', viewBox());
+  $('board').innerHTML = boardSvg(f, cur > 0 ? R.frames[cur - 1] : null);
+  $('players').innerHTML = playersHtml(f);
+  pilesHtml(f);
+  diceHtml(f);
+  chartSvg(f);
+  histSvg(f);
+  if (cur === prev + 1) animate(R.frames[prev], f);
+  $('bar').value = cur;
+  const who = f.round > 0 ? `${f.round}巡目・${R.players[f.cur].name}の手番` : '初期配置';
+  $('pos').textContent = `${cur} / ${R.frames.length - 1}　${who}`;
+  const old = $('log').querySelector('.on');
+  if (old) old.classList.remove('on');
+  const row = $('log').children[cur];
+  if (row) {
+    row.classList.add('on');
+    // 一覧の中だけをスクロールする（ページ全体は動かさない）
+    const box = $('log');
+    if (row.offsetTop < box.scrollTop || row.offsetTop + row.offsetHeight > box.scrollTop + box.clientHeight)
+      box.scrollTop = row.offsetTop - box.clientHeight / 2;
+  }
+}
+
+// 手番の区切り：turn が変わる局面
+function turnStep(dir) {
+  if (!R) return;
+  const t = R.frames[cur].turn;
+  let i = cur;
+  if (dir > 0) { while (i < R.frames.length - 1 && R.frames[i].turn === t) i++; }
+  else {
+    while (i > 0 && R.frames[i - 1].turn === t) i--;
+    if (i === cur && i > 0) { const t2 = R.frames[i - 1].turn; i--; while (i > 0 && R.frames[i - 1].turn === t2) i--; }
+  }
+  show(i);
+}
+
+function stop() { clearInterval(timer); timer = null; $('bPlay').textContent = '自動再生'; }
+function play() {
+  if (timer) return stop();
+  if (!R) return;
+  $('bPlay').textContent = '停止';
+  timer = setInterval(() => { if (cur >= R.frames.length - 1) stop(); else show(cur + 1); }, 450);
+}
+
+function readFile(file) {
+  if (!file) return;
+  stop();
+  file.text().then(t => load(JSON.parse(t), file.name)).catch(e => { $('msg').textContent = '読み込めませんでした：' + e.message; $('msg').style.display = 'block'; });
+}
+
+$('file').addEventListener('change', e => readFile(e.target.files[0]));
+$('bar').addEventListener('input', e => { stop(); show(+e.target.value); });
+$('bFirst').onclick = () => { stop(); show(0); };
+$('bLast').onclick = () => { stop(); show(R ? R.frames.length - 1 : 0); };
+$('bPrev').onclick = () => { stop(); show(cur - 1); };
+$('bNext').onclick = () => { stop(); show(cur + 1); };
+$('bPrevT').onclick = () => { stop(); turnStep(-1); };
+$('bNextT').onclick = () => { stop(); turnStep(1); };
+$('bPlay').onclick = play;
+// グラフをクリックすると、その位置の局面へ移動する
+$('chart').addEventListener('click', e => {
+  if (!R) return;
+  const svg = $('chart'), r = svg.getBoundingClientRect(), L = 34, Rm = 8;
+  const m = (e.clientX - r.left - L) / (r.width - L - Rm) * (R.frames[R.frames.length - 1].m || 1);
+  let i = 0;
+  while (i < R.frames.length - 1 && R.frames[i + 1].m <= m) i++;
+  stop(); show(i);
+});
+const chartRo = new ResizeObserver(() => { if (R) { chartSvg(R.frames[cur]); histSvg(R.frames[cur]); } });
+chartRo.observe($('chart'));
+$('log').addEventListener('click', e => { const d = e.target.closest('[data-i]'); if (d) { stop(); show(+d.dataset.i); } });
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
+  if (e.key === 'ArrowRight') { e.preventDefault(); stop(); e.shiftKey ? turnStep(1) : show(cur + 1); }
+  if (e.key === 'ArrowLeft') { e.preventDefault(); stop(); e.shiftKey ? turnStep(-1) : show(cur - 1); }
+});
+let depth = 0;
+addEventListener('dragenter', e => { e.preventDefault(); depth++; document.body.classList.add('dragging'); });
+addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; document.body.classList.remove('dragging'); } });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => { e.preventDefault(); depth = 0; document.body.classList.remove('dragging'); readFile(e.dataTransfer.files[0]); });
+
+// 見本の棋譜（ページと同じ場所の .json）。ファイルを直接開いたときは読めないので、案内だけを出す
+const SAMPLES = [
+  { file: 'mygame.json', label: 'あなたの対局（あなた vs CPU Lv30 ×3、10点で勝利）' },
+  { file: 'sample2.json', label: 'CPU 4人（Lv30）の対局' },
+  { file: 'sample1.json', label: 'CPU 4人（Lv20）の対局' }
+];
+$('samples').innerHTML = SAMPLES.map((x, i) => `<option value="${i}">${esc(x.label)}</option>`).join('');
+function loadSample(i) {
+  const x = SAMPLES[i];
+  stop();
+  fetch(x.file).then(r => r.ok ? r.json() : Promise.reject()).then(d => load(d, '見本：' + x.label)).catch(() => {});
+}
+$('samples').addEventListener('change', e => loadSample(+e.target.value));
+loadSample(0);
+}
+</script>
+</body>
+</html>
