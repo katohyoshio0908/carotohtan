@@ -159,7 +159,7 @@ function load(data, name) {
 }
 
 // ---- カードの絵（ゲームの Cards.cs と同じ：上が明るいグラデーション・内側の白い枠・1文字） ----
-const GLYPH = ['木', '粘', '羊', '種', '鉄'];
+const GLYPH = ['木', '粘', '羊', '麦', '鉄'];
 const DEVG = ['傭', '街', '豊', '独', '点'];
 const light = hex => { const n = parseInt(hex.slice(1), 16), m = c => Math.round(c + (255 - c) * .3); return `rgb(${m(n >> 16)},${m((n >> 8) & 255)},${m(n & 255)})`; };
 const resCard = (k, x = 0, y = 0) => `<div class="cd res" style="left:${x}px;bottom:${y}px;background:linear-gradient(${light(TER[k])},${TER[k]});color:${textOn(TER[k])}">${GLYPH[k]}</div>`;
